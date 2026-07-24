@@ -1,0 +1,10 @@
+# NUNCA versionar segredos nem credenciais
+config_local.json
+credenciais.json
+credenciais.json.json
+token.json
+*.local.json
+
+# Lixo do Python
+__pycache__/
+*.pyc

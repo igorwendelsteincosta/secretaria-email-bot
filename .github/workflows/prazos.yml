@@ -1,0 +1,29 @@
+# Varredura horaria SO de prazo judicial. Alerta imediato no Telegram quando
+# chega um prazo novo (fora dos 4 boletins). Horario em UTC.
+name: Alerta de prazos
+
+on:
+  schedule:
+    - cron: "20 * * * *"   # toda hora, aos 20 min (evita o pico do minuto 0)
+  workflow_dispatch:
+
+jobs:
+  prazos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+      - name: Varredura de prazos
+        env:
+          MODO: prazos
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          LISTAS_EXTRA: ${{ secrets.LISTAS_EXTRA }}
+        run: python triagem.py

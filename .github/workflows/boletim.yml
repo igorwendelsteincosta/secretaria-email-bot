@@ -1,0 +1,44 @@
+# Agenda os 4 boletins por dia (horarios em UTC; Brasil = UTC-3).
+name: Boletim de e-mails
+
+on:
+  schedule:
+    - cron: "0 12 * * *"   # 09:00 BRT  (cobre 18h da vespera ate 09h)
+    - cron: "0 15 * * *"   # 12:00 BRT  (cobre 09h ate 12h)
+    - cron: "0 18 * * *"   # 15:00 BRT  (cobre 12h ate 15h)
+    - cron: "0 21 * * *"   # 18:00 BRT  (cobre 15h ate 18h)
+  workflow_dispatch:        # botao para rodar na hora, para testar
+
+jobs:
+  triagem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Definir nome do bloco pelo horario
+        run: |
+          H=$(date -u +%H)
+          case "$H" in
+            12) echo "NOME_BLOCO=Boletim 09h (madrugada)" >> $GITHUB_ENV ;;
+            15) echo "NOME_BLOCO=Boletim 12h" >> $GITHUB_ENV ;;
+            18) echo "NOME_BLOCO=Boletim 15h" >> $GITHUB_ENV ;;
+            21) echo "NOME_BLOCO=Boletim 18h" >> $GITHUB_ENV ;;
+            *)  echo "NOME_BLOCO=Boletim (manual)" >> $GITHUB_ENV ;;
+          esac
+
+      - name: Rodar triagem
+        env:
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          LISTAS_EXTRA: ${{ secrets.LISTAS_EXTRA }}
+        run: python triagem.py
