@@ -121,11 +121,13 @@ def boletim(camp, agora, sob_demanda=False):
     hoje = graph(f"{cid}/insights", fields=campos, date_preset="today").get("data", [])
 
     # Últimas 6 horas: breakdown por hora no fuso da conta, de ontem até hoje.
+    # time_increment=1 é obrigatório: sem ele o Meta SOMA a mesma hora dos dois dias numa
+    # linha só, com a data de ontem, e a janela de hoje saía sempre zerada (erro de 21/09/2026).
     ontem = (agora - dt.timedelta(days=1)).date().isoformat()
     por_hora = graph(f"{cid}/insights", fields=campos,
                      breakdowns="hourly_stats_aggregated_by_advertiser_time_zone",
                      time_range=json.dumps({"since": ontem, "until": agora.date().isoformat()}),
-                     limit=100).get("data", [])
+                     time_increment=1, limit=100).get("data", [])
     inicio_janela = agora - dt.timedelta(hours=6)
     janela = []
     for l in por_hora:
