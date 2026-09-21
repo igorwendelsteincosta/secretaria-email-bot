@@ -1,0 +1,30 @@
+# Boletim da campanha do Meta a cada 6 horas (horarios em UTC; Brasil = UTC-3).
+name: Boletim da campanha Meta
+
+on:
+  schedule:
+    - cron: "0 3 * * *"    # 00:00 BRT (chega sem som)
+    - cron: "0 9 * * *"    # 06:00 BRT (chega sem som)
+    - cron: "0 15 * * *"   # 12:00 BRT
+    - cron: "0 21 * * *"   # 18:00 BRT
+  workflow_dispatch:        # botao para rodar na hora, para testar
+
+jobs:
+  campanha:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: pip install requests
+
+      - name: Enviar boletim
+        env:
+          META_ADS_TOKEN: ${{ secrets.META_ADS_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python campanha.py
