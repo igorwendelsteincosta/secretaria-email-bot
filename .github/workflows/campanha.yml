@@ -27,5 +27,5 @@ jobs:
           META_ADS_TOKEN: ${{ secrets.META_ADS_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_CHAT_ID_MARKETING: "-5446170437"   # grupo Assistente de Marketing
+          CONFIG_MARKETING: ${{ secrets.CONFIG_MARKETING }}
         run: python campanha.py

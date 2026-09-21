@@ -6,7 +6,9 @@ SEGURANCA: nunca arquiva nem marca como lido um e-mail com etiqueta
 ⚖️ Prazo judicial ou 🔴 Ação necessária. Essas ficam sempre intactas.
 """
 
+import os
 import re
+import json
 import time
 import requests
 from triagem import (conectar_gmail, garantir_etiquetas,
@@ -86,6 +88,32 @@ def executar(svc, ids, cmd):
     return ("ok", n)
 
 
+def grupo_marketing():
+    """Id do grupo de marketing, do Secret CONFIG_MARKETING. None se nao houver."""
+    try:
+        return str(json.loads(os.environ.get("CONFIG_MARKETING") or "{}").get("chat_id") or "") or None
+    except ValueError:
+        return None
+
+
+def e_relatorio(texto):
+    """/relatorio, tambem na forma /relatorio@nome_do_bot que o Telegram usa em grupo."""
+    primeira = (texto.strip().split() or [""])[0].lower()
+    return primeira.split("@")[0] in ("/relatorio", "/relatório")
+
+
+def relatorio_sob_demanda(chat_id):
+    """Manda o boletim das campanhas agora. Import tardio: se o Meta falhar,
+    os comandos de e-mail seguem funcionando."""
+    try:
+        import campanha
+        campanha.enviar_boletins(sob_demanda=True)
+    except Exception as e:
+        requests.post(f"{API}/sendMessage", json={
+            "chat_id": chat_id, "parse_mode": "HTML",
+            "text": f"⚠️ O /relatorio falhou: {str(e)[:200]}"}, timeout=30)
+
+
 def get_updates(offset=None):
     p = {"timeout": 0}
     if offset:
@@ -99,21 +127,33 @@ def main():
     updates = get_updates()
     if not updates:
         return
-    svc = conectar_gmail()
-    ids = garantir_etiquetas(svc)
+    svc = ids = None                       # Gmail so conecta se houver comando de e-mail
+    marketing = grupo_marketing()
     agora = time.time()
     ultimo = 0
+    relatorio_pedido = False
 
     for u in updates:
         ultimo = max(ultimo, u["update_id"])
         msg = u.get("message") or u.get("edited_message") or {}
-        if str(msg.get("chat", {}).get("id")) != str(TELEGRAM_CHAT_ID):
-            continue                       # so obedece ao Igor
+        chat = str(msg.get("chat", {}).get("id"))
         if agora - msg.get("date", 0) > 1800:
             continue                       # ignora mensagem velha (backlog)
         texto = msg.get("text", "")
         if not texto:
             continue
+
+        # Grupo de marketing: so o /relatorio, e so se quem pede for o Igor.
+        if marketing and chat == marketing:
+            if e_relatorio(texto) and str(msg.get("from", {}).get("id")) == str(TELEGRAM_CHAT_ID):
+                relatorio_pedido = True    # varios pedidos no mesmo ciclo viram um envio
+            continue
+
+        if chat != str(TELEGRAM_CHAT_ID):
+            continue                       # so obedece ao Igor
+        if svc is None:
+            svc = conectar_gmail()
+            ids = garantir_etiquetas(svc)
 
         cmd = interpretar(texto)
         if cmd is None:
@@ -130,6 +170,8 @@ def main():
 
     if ultimo:
         get_updates(offset=ultimo + 1)     # confirma p/ nao reprocessar
+    if relatorio_pedido:
+        relatorio_sob_demanda(marketing)
 
 
 if __name__ == "__main__":

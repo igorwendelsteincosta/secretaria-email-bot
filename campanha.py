@@ -1,16 +1,23 @@
 """
-Boletim da campanha do Meta no Telegram, a cada 6 horas (00h, 06h, 12h e 18h BRT).
+Boletim de campanhas do Meta no Telegram, a cada 6 horas (00h, 06h, 12h e 18h BRT),
+e sob demanda pelo comando /relatorio (ver comandos.py).
 
-Só LÊ a conta de anúncios (token de usuário de sistema com ads_read). Não cria,
-não edita, não pausa nada. Conta fixa: Quevedo&Luz Advogados, 28885046194431753.
+So LE a conta de anuncios (token de usuario de sistema com ads_read). Nao cria,
+nao edita, nao pausa nada.
 
-Pedido do Igor em 16/09/2026: "Quero receber no meu telegram a cada 6h o
-resultado da campanha".
+Este repositorio e PUBLICO. Nada que identifique o anunciante fica no codigo:
+conta, campanhas, conversoes, tetos de custo e o grupo de destino vem do Secret
+CONFIG_MARKETING (JSON), no mesmo molde do LISTAS_EXTRA.
 
-Variáveis (Secrets do GitHub, ou config_local.json no PC):
-    META_ADS_TOKEN, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID
-    TELEGRAM_CHAT_ID_MARKETING (grupo Assistente de Marketing; tem prioridade)
+Variaveis (Secrets do GitHub, ou config_local.json no PC):
+    META_ADS_TOKEN, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, CONFIG_MARKETING
     DRY_RUN=1 imprime a mensagem em vez de enviar.
+
+Formato do CONFIG_MARKETING:
+    {"conta": "<id da conta>", "chat_id": "<grupo de destino>",
+     "campanhas": [{"id": "...", "apelido": "...", "lancamento": "dd/mm/aaaa",
+                    "triagem": "offsite_conversion.custom.<id>",
+                    "teto_lead_real": [minimo, meta] ou null}]}
 """
 
 import os
@@ -24,44 +31,26 @@ import requests
 _cfg = pathlib.Path(__file__).with_name("config_local.json")
 if _cfg.exists():
     for _k, _v in json.loads(_cfg.read_text(encoding="utf-8")).items():
-        os.environ.setdefault(_k, str(_v))
+        os.environ.setdefault(_k, _v if isinstance(_v, str) else json.dumps(_v))
 
 META_TOKEN = os.environ["META_ADS_TOKEN"]
 TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
-# Destino: o grupo "Assistente de Marketing" (pedido do Igor em 21/09/2026), e nao o
-# chat da Secretaria de E-mails. Sem a variavel propria, cai no chat padrao.
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID_MARKETING") or os.environ["TELEGRAM_CHAT_ID"]
+CONFIG = json.loads(os.environ["CONFIG_MARKETING"])
+CONTA = str(CONFIG["conta"])              # so esta conta; campanha de outra conta e recusada
+CAMPANHAS = CONFIG["campanhas"]
+# Destino: o grupo de marketing do CONFIG; sem ele, o chat padrao da secretaria.
+TELEGRAM_CHAT_ID = str(CONFIG.get("chat_id") or os.environ["TELEGRAM_CHAT_ID"])
 DRY_RUN = os.environ.get("DRY_RUN", "") in ("1", "true", "True")
 
-GRAPH = "https://graph.facebook.com/v23.0"   # conferir a versão se o Meta devolver erro de versão
-CONTA = "28885046194431753"                  # só esta conta, nunca outra (regra do Igor)
-FUSO = dt.timezone(dt.timedelta(hours=-3))  # Brasília; sem horário de verão desde 2019
+GRAPH = "https://graph.facebook.com/v23.0"   # conferir a versao se o Meta devolver erro de versao
+FUSO = dt.timezone(dt.timedelta(hours=-3))  # Brasilia; sem horario de verao desde 2019
 
-# Campanhas acompanhadas. Para incluir outra, acrescentar aqui.
-# Lead: o mesmo "Leads" que o conector do Meta mostra (evento Lead atribuido aos
-# anuncios da campanha). A conversao personalizada "Lead VR-BM" (899538866353225)
-# nao aparece na lista da conta em 21/09/2026, entao o boletim nao depende dela.
+# Lead: o mesmo "Leads" que o gerenciador mostra (evento Lead atribuido aos anuncios
+# da campanha). Vale o primeiro nome que existir, para nao contar duas vezes.
 LEAD_PADRAO = ("lead", "offsite_conversion.fb_pixel_lead")
-
-CAMPANHAS = [
-    {
-        "id": "120252189773860506",
-        "apelido": "Vale-refeição militar (VR-MIL)",
-        "lancamento": "15/09/2026",
-        "triagem": "offsite_conversion.custom.1581863286760746",  # Triagem VR-BM
-        "lead": LEAD_PADRAO,
-        # Teto de custo por lead REAL, da PLANILHA-semanal (1 em 10 e 2 em 10).
-        "teto_lead_real": (13.52, 27.04),
-    },
-    {
-        "id": "120252251045730506",
-        "apelido": "Isenção IRPF militar do Exército (IRPF-EB)",
-        "lancamento": "18/09/2026",
-        "triagem": "offsite_conversion.custom.1718657522563052",  # Triagem IRPF-EB
-        "lead": LEAD_PADRAO,
-        "teto_lead_real": None,  # teto ainda nao definido pelo Igor: sem alerta de custo
-    },
-]
+for _c in CAMPANHAS:
+    _c.setdefault("lead", LEAD_PADRAO)
+    _c.setdefault("teto_lead_real", None)
 
 IMPOSTO = 1.1383  # 13,83% repassados pela Meta desde 01/01/2026; o painel mostra sem
 
@@ -118,9 +107,12 @@ def bloco(titulo, r, detalhado=False):
     return "\n".join(linhas)
 
 
-def boletim(camp, agora):
+def boletim(camp, agora, sob_demanda=False):
     cid = camp["id"]
-    bruto = graph(cid, fields="effective_status").get("effective_status", "?")
+    info = graph(cid, fields="effective_status,account_id")
+    if str(info.get("account_id")) != CONTA:
+        raise RuntimeError("campanha fora da conta configurada; nada foi lido")
+    bruto = info.get("effective_status", "?")
     status = {"ACTIVE": "ativa", "PAUSED": "pausada", "CAMPAIGN_PAUSED": "pausada",
               "WITH_ISSUES": "com problema", "IN_PROCESS": "em processamento"}.get(bruto, bruto)
     campos = "spend,impressions,actions"
@@ -147,7 +139,8 @@ def boletim(camp, agora):
 
     r6, rh, ra = resumo(janela, camp), resumo(hoje, camp), resumo(acumulado, camp)
 
-    partes = [f"📊 <b>{html.escape(camp['apelido'])}</b> · {agora:%d/%m %Hh}",
+    quando = f"{agora:%d/%m %Hh%M} (pedido)" if sob_demanda else f"{agora:%d/%m %Hh}"
+    partes = [f"📊 <b>{html.escape(camp['apelido'])}</b> · {quando}",
               f"Status: {status}", "",
               bloco("Últimas 6h", r6), "",
               bloco("Hoje até agora", rh), "",
@@ -187,15 +180,22 @@ def enviar(texto, silencioso):
     r.raise_for_status()
 
 
-def main():
-    agora = dt.datetime.now(FUSO).replace(minute=0, second=0, microsecond=0)
-    silencioso = agora.hour < 7  # o boletim da madrugada chega sem som
+def enviar_boletins(sob_demanda=False):
+    """Manda um boletim por campanha. Sob demanda: hora com minutos e sempre com som."""
+    agora = dt.datetime.now(FUSO)
+    if not sob_demanda:
+        agora = agora.replace(minute=0, second=0, microsecond=0)
+    silencioso = (not sob_demanda) and agora.hour < 7  # madrugada chega sem som
     for camp in CAMPANHAS:
         try:
-            texto = boletim(camp, agora)
+            texto = boletim(camp, agora, sob_demanda)
         except Exception as e:  # nunca deixa o erro mudo
             texto = f"⚠️ Boletim da campanha {html.escape(camp['apelido'])} falhou: {html.escape(str(e))}"
         enviar(texto, silencioso)
+
+
+def main():
+    enviar_boletins()
 
 
 if __name__ == "__main__":
