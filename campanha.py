@@ -9,6 +9,7 @@ resultado da campanha".
 
 Variáveis (Secrets do GitHub, ou config_local.json no PC):
     META_ADS_TOKEN, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID
+    TELEGRAM_CHAT_ID_MARKETING (grupo Assistente de Marketing; tem prioridade)
     DRY_RUN=1 imprime a mensagem em vez de enviar.
 """
 
@@ -27,7 +28,9 @@ if _cfg.exists():
 
 META_TOKEN = os.environ["META_ADS_TOKEN"]
 TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
-TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
+# Destino: o grupo "Assistente de Marketing" (pedido do Igor em 21/09/2026), e nao o
+# chat da Secretaria de E-mails. Sem a variavel propria, cai no chat padrao.
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID_MARKETING") or os.environ["TELEGRAM_CHAT_ID"]
 DRY_RUN = os.environ.get("DRY_RUN", "") in ("1", "true", "True")
 
 GRAPH = "https://graph.facebook.com/v23.0"   # conferir a versão se o Meta devolver erro de versão
