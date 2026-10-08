@@ -241,6 +241,70 @@ def rodar():
     else:
         enviar_boletim(prazo, acao, cobranca, transacao, alertas, revisar, n_ruido)
 
+    vigiar(svc)
+
+
+# ---------- Vigia de e-mail (aviso no WhatsApp) ----------
+# Casos que o Igor pediu para acompanhar. A lista fica no Secret VIGIAS_EMAIL,
+# fora do codigo publico: [{"nome": "...", "consulta": "<busca Gmail>",
+# "grupo": "<id do grupo>@g.us"}]. Cada e-mail achado vira um aviso no grupo
+# pelo GooAds Assistente (W-API) e ganha a etiqueta L_VIGIA, para nao repetir.
+VIGIAS = json.loads(os.environ.get("VIGIAS_EMAIL", "[]") or "[]")
+WAPI_INSTANCIA = os.environ.get("WAPI_INSTANCIA", "")
+WAPI_TOKEN = os.environ.get("WAPI_TOKEN", "")
+L_VIGIA = "🔔 Vigia avisado"
+
+
+def _id_etiqueta(svc, nome):
+    for l in svc.users().labels().list(userId="me").execute().get("labels", []):
+        if l["name"] == nome:
+            return l["id"]
+    return svc.users().labels().create(
+        userId="me", body={"name": nome, "labelListVisibility": "labelShow",
+                           "messageListVisibility": "show"}).execute()["id"]
+
+
+def _whatsapp_grupo(grupo, texto):
+    r = requests.post(
+        "https://api.w-api.app/v1/message/send-text",
+        params={"instanceId": WAPI_INSTANCIA},
+        headers={"Authorization": f"Bearer {WAPI_TOKEN}"},
+        json={"phone": grupo, "message": texto}, timeout=30)
+    if not r.ok:
+        print("ERRO W-API:", r.status_code, r.text[:300])
+    r.raise_for_status()
+
+
+def vigiar(svc):
+    if not VIGIAS:
+        return
+    if not (WAPI_INSTANCIA and WAPI_TOKEN):
+        print("Vigia: faltam WAPI_INSTANCIA/WAPI_TOKEN, nada enviado.")
+        return
+    id_vigia = None if DRY_RUN else _id_etiqueta(svc, L_VIGIA)
+    for v in VIGIAS:
+        resp = svc.users().messages().list(
+            userId="me", q=v["consulta"] + " -in:sent", maxResults=20).execute()
+        for m in reversed(resp.get("messages", [])):
+            full = svc.users().messages().get(
+                userId="me", id=m["id"], format="metadata",
+                metadataHeaders=["From", "Subject", "Date"]).execute()
+            if id_vigia and id_vigia in full.get("labelIds", []):
+                continue  # ja avisado
+            texto = (
+                "Pessoal, aqui é o assistente de IA do Dr. Igor.\n\n"
+                f"🔔 *Chegou e-mail no caso acompanhado: {v['nome']}*\n\n"
+                f"*De:* {cabecalho(full, 'From')}\n"
+                f"*Assunto:* {cabecalho(full, 'Subject')}\n"
+                f"*Data:* {cabecalho(full, 'Date')}\n\n"
+                f"_{html.unescape(full.get('snippet', ''))[:400]}_")
+            if DRY_RUN:
+                print("VIGIA (simulacao):\n" + texto)
+                continue
+            _whatsapp_grupo(v["grupo"], texto)
+            svc.users().messages().modify(
+                userId="me", id=m["id"], body={"addLabelIds": [id_vigia]}).execute()
+
 
 # ---------- Telegram ----------
 def linha(rem, assunto):

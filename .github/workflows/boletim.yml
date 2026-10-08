@@ -41,4 +41,7 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           LISTAS_EXTRA: ${{ secrets.LISTAS_EXTRA }}
+          VIGIAS_EMAIL: ${{ secrets.VIGIAS_EMAIL }}
+          WAPI_INSTANCIA: ${{ secrets.WAPI_INSTANCIA }}
+          WAPI_TOKEN: ${{ secrets.WAPI_TOKEN }}
         run: python triagem.py
