@@ -245,14 +245,39 @@ def rodar():
 
 
 # ---------- Vigia de e-mail (aviso no WhatsApp) ----------
-# Casos que o Igor pediu para acompanhar. A lista fica no Secret VIGIAS_EMAIL,
-# fora do codigo publico: [{"nome": "...", "consulta": "<busca Gmail>",
-# "grupo": "<id do grupo>@g.us"}]. Cada e-mail achado vira um aviso no grupo
-# pelo GooAds Assistente (W-API) e ganha a etiqueta L_VIGIA, para nao repetir.
-VIGIAS = json.loads(os.environ.get("VIGIAS_EMAIL", "[]") or "[]")
+# Casos que o Igor pediu para acompanhar. Cada caso e um e-mail de comando
+# que a propria conta manda para si, fora do codigo publico:
+#   assunto "VIGIA: <nome> | <busca Gmail>"   liga a vigia
+#   assunto "VIGIA FIM: <nome>"               desliga
+# Cada e-mail achado pela busca vira um aviso no grupo VIGIA_GRUPO pelo GooAds
+# Assistente (W-API) e ganha a etiqueta L_VIGIA, para nao repetir.
+VIGIA_GRUPO = os.environ.get("VIGIA_GRUPO", "")
 WAPI_INSTANCIA = os.environ.get("WAPI_INSTANCIA", "")
 WAPI_TOKEN = os.environ.get("WAPI_TOKEN", "")
 L_VIGIA = "🔔 Vigia avisado"
+
+
+def ler_vigias(svc):
+    """Monta a lista de vigias a partir dos e-mails de comando, do mais antigo
+    ao mais novo, para que um FIM posterior desligue a vigia."""
+    resp = svc.users().messages().list(
+        userId="me", q='subject:"VIGIA" newer_than:365d', maxResults=100).execute()
+    comandos = []
+    for m in resp.get("messages", []):
+        full = svc.users().messages().get(
+            userId="me", id=m["id"], format="metadata",
+            metadataHeaders=["Subject"]).execute()
+        comandos.append((int(full.get("internalDate", 0)), cabecalho(full, "Subject").strip()))
+    vigias = {}
+    for _, assunto in sorted(comandos):
+        fim = re.match(r"VIGIA FIM:\s*(.+)$", assunto, re.I)
+        liga = re.match(r"VIGIA:\s*(.+?)\s*\|\s*(.+)$", assunto, re.I)
+        if fim:
+            vigias.pop(fim.group(1).strip().lower(), None)
+        elif liga:
+            vigias[liga.group(1).strip().lower()] = {
+                "nome": liga.group(1).strip(), "consulta": liga.group(2).strip()}
+    return list(vigias.values())
 
 
 def _id_etiqueta(svc, nome):
@@ -276,15 +301,17 @@ def _whatsapp_grupo(grupo, texto):
 
 
 def vigiar(svc):
-    if not VIGIAS:
+    if not (WAPI_INSTANCIA and WAPI_TOKEN and VIGIA_GRUPO):
+        print("Vigia: faltam WAPI_INSTANCIA/WAPI_TOKEN/VIGIA_GRUPO, nada enviado.")
         return
-    if not (WAPI_INSTANCIA and WAPI_TOKEN):
-        print("Vigia: faltam WAPI_INSTANCIA/WAPI_TOKEN, nada enviado.")
+    vigias = ler_vigias(svc)
+    if not vigias:
         return
     id_vigia = None if DRY_RUN else _id_etiqueta(svc, L_VIGIA)
-    for v in VIGIAS:
+    for v in vigias:
         resp = svc.users().messages().list(
-            userId="me", q=v["consulta"] + " -in:sent", maxResults=20).execute()
+            userId="me", q=f"({v['consulta']}) -in:sent -subject:VIGIA",
+            maxResults=20).execute()
         for m in reversed(resp.get("messages", [])):
             full = svc.users().messages().get(
                 userId="me", id=m["id"], format="metadata",
@@ -301,7 +328,7 @@ def vigiar(svc):
             if DRY_RUN:
                 print("VIGIA (simulacao):\n" + texto)
                 continue
-            _whatsapp_grupo(v["grupo"], texto)
+            _whatsapp_grupo(VIGIA_GRUPO, texto)
             svc.users().messages().modify(
                 userId="me", id=m["id"], body={"addLabelIds": [id_vigia]}).execute()
 
