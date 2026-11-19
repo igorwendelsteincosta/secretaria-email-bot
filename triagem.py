@@ -328,7 +328,21 @@ def vigiar(svc):
             if DRY_RUN:
                 print("VIGIA (simulacao):\n" + texto)
                 continue
-            _whatsapp_grupo(VIGIA_GRUPO, texto)
+            try:
+                _whatsapp_grupo(VIGIA_GRUPO, texto)
+            except requests.RequestException as e:
+                # WhatsApp fora (ex.: assinatura da W-API vencida) nao pode
+                # derrubar o boletim nem o alerta de prazo. O e-mail fica sem
+                # a etiqueta e e tentado de novo na proxima rodada. O aviso no
+                # Telegram sai so nos 4 boletins do dia, para nao virar spam.
+                print("Vigia: WhatsApp falhou, tento na proxima rodada:", e)
+                if MODO != "prazos":
+                    _post_telegram(
+                        "⚠️ <b>Vigia de e-mail parada</b>\n"
+                        f"Chegou e-mail do caso <b>{html.escape(v['nome'])}</b>, "
+                        "mas o WhatsApp (W-API) recusou o envio. "
+                        "Confira a assinatura da instancia na W-API.")
+                return
             svc.users().messages().modify(
                 userId="me", id=m["id"], body={"addLabelIds": [id_vigia]}).execute()
 
