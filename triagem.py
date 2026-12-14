@@ -241,6 +241,16 @@ def rodar():
     else:
         enviar_boletim(prazo, acao, cobranca, transacao, alertas, revisar, n_ruido)
 
+    # Robo do Procon (procon.py): so na varredura de hora em hora, para nunca
+    # rodar duas vezes ao mesmo tempo com o boletim. Falha aqui nao derruba o
+    # alerta de prazo (que ja saiu) nem a vigia.
+    if MODO == "prazos":
+        try:
+            from procon import procon_para_facejud
+            procon_para_facejud(svc, DRY_RUN, _post_telegram)
+        except Exception as e:  # noqa: BLE001
+            print("Procon: etapa falhou, tento na proxima rodada:", type(e).__name__)
+
     vigiar(svc)
 
 

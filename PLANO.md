@@ -49,3 +49,31 @@ plugar a API do Claude, mas começa sem).
 - As chaves ficam só nos Secrets do GitHub (nunca no código).
 - O bot só ENVIA boletim. Nunca responde e-mail em meu nome.
 - Ruído vira lido; aviso de suspensão/segurança de conta NUNCA é marcado lido.
+
+
+## Robô do Procon (14/12/2026; construído, ainda desligado)
+Notificação do Procon que chega por e-mail vira caso no FaceJud (Ouvidoria,
+bloco Procon). Arquivo `procon.py`, chamado só na varredura de hora
+em hora (`MODO=prazos`), para nunca rodar junto com o boletim (o `prazos.yml`
+tem `concurrency`, uma rodada por vez).
+
+- Busca no Gmail pelo Secret `PROCON_BUSCA` (exemplo de formato:
+  `to:<caixa> from:<remetente> has:attachment newer_than:10d`). Pula o que já tem
+  a etiqueta 🏛️ Procon no FaceJud, as respostas (assunto com Re:/RES:) e quem não
+  está no `from:` da busca. Baixa os anexos PDF ou imagem (até 20 MB por e-mail,
+  15 e-mails por rodada) e manda ao FaceJud (`FACEJUD_PROCON_URL`, chave
+  `FACEJUD_PROCON_TOKEN`). Quem lê o PDF com a IA e decide é o FaceJud.
+- Resposta criado, já existia, repetido, sem cliente, manual ou ignorado: põe a
+  etiqueta. Erro ou 503: sem etiqueta, tenta na hora seguinte.
+- Aviso no Telegram (mesmo canal do boletim), uma linha por e-mail: caso criado,
+  já existia, sem cliente ou "cadastrar à mão".
+- Faltando um dos três Secrets, a etapa é pulada (uma linha de log). O log do
+  Actions só mostra contagem, nunca nome, assunto ou remetente (repo público).
+- Teste no PC, sem mexer em nada: `set DRY_RUN=1`, `set PROCON_BUSCA=...` e
+  `python procon.py` (só mostra o que iria ao FaceJud; não chama, não etiqueta,
+  não manda Telegram).
+- Manual do lado do FaceJud: `painel-notas/ouvidoria-LEIA-ME.md`, seção Robô do Procon.
+
+---
+
+**Navegação:** [Contexto da repartição](../CLAUDE.md) · [Painel Geral](../../PAINEL-GERAL.md) · [Mapa do Cérebro](../../MAPA-DO-CEREBRO.md)

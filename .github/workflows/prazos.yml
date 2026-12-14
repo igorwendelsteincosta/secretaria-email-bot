@@ -7,6 +7,12 @@ on:
     - cron: "20 * * * *"   # toda hora, aos 20 min (evita o pico do minuto 0)
   workflow_dispatch:
 
+# Uma rodada por vez: o robo do Procon nao pode tratar o mesmo e-mail em duas
+# rodadas simultaneas (a fila espera; nada e cancelado).
+concurrency:
+  group: prazos
+  cancel-in-progress: false
+
 jobs:
   prazos:
     runs-on: ubuntu-latest
@@ -29,4 +35,8 @@ jobs:
           VIGIA_GRUPO: ${{ secrets.VIGIA_GRUPO }}
           WAPI_INSTANCIA: ${{ secrets.WAPI_INSTANCIA }}
           WAPI_TOKEN: ${{ secrets.WAPI_TOKEN }}
+          # Robo do Procon (procon.py). Faltando algum, a etapa e pulada.
+          PROCON_BUSCA: ${{ secrets.PROCON_BUSCA }}
+          FACEJUD_PROCON_URL: ${{ secrets.FACEJUD_PROCON_URL }}
+          FACEJUD_PROCON_TOKEN: ${{ secrets.FACEJUD_PROCON_TOKEN }}
         run: python triagem.py
